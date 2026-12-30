@@ -16,17 +16,27 @@ $ docker compose up
 
 ### GCP Cloud Run
 
-- Cloud Run APIの有効化
-- [サービスアカウントを作成](https://cloud.google.com/iam/docs/creating-managing-service-accounts?hl=ja#iam-service-accounts-create-console)
-  - Cloud Run 管理者
-  - Cloud Storage 管理者
-  - サービス アカウント ユーザ
-- サービスアカウントのJSON鍵を生成
-- リポジトリのSecrets
-  - GCP_PROJECT: プロジェクトID
-  - GCP_REGION: リージョン
-  - GCP_SA_KEY: サービスアカウントのJSON鍵
-- 指定したGitHubのブランチにpush
+mainブランチへのpushで，[deploy.yml](.github/workflows/deploy.yml)がCloud Runへデプロイする．
+認証には[Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation)を使い，サービスアカウントキーは発行しない．
+
+前提: Artifact Registryのリポジトリ`sudoku-solver`(`asia-northeast1`)と，Cloud Runのサービス`sudoku-solver`(公開設定済み)があること
+
+1. GCPのリソースを作成
+
+   ```sh
+   gcloud auth login
+   GCP_PROJECT=プロジェクトID GCP_REGION=リージョン ./scripts/setup-workload-identity.sh
+   ```
+
+2. リポジトリのSecretsを登録
+   - GCP_PROJECT: プロジェクトID
+   - GCP_REGION: リージョン
+   - GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_DEPLOY_SERVICE_ACCOUNT, GCP_RUNTIME_SERVICE_ACCOUNT: 1の出力に表示される値
+3. mainブランチにpush
+
+### GitHub Actionsの更新
+
+アクションのバージョンは`.github/workflows/actions.lock`でコミットに固定している．`uses:`を変更したら[gh actions-lock](https://github.com/github/gh-actions-lock)を実行し，更新されたファイルもコミットする．
 
 ## TODO
 
