@@ -7,17 +7,33 @@ on:
     paths-ignore:
       - "README.md"
 
-env:
-  GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
-  GCP_REGION: ${{ secrets.GCP_REGION }}
-  IMAGE: asia-northeast1-docker.pkg.dev/${{ secrets.GCP_PROJECT }}/sudoku-solver/image:${{ github.sha }}
+# 権限はジョブごとに必要な分だけ付与する
+permissions: {}
+
+# 同時にデプロイせず，実行中のデプロイは中断しない
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
+      GCP_REGION: ${{ secrets.GCP_REGION }}
+      IMAGE: asia-northeast1-docker.pkg.dev/${{ secrets.GCP_PROJECT }}/sudoku-solver/image
 
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # 外部のコードを実行するビルドは，GCPの認証より前に済ませる
+      - name: Build a docker image
+        run: docker build --target release -t "$IMAGE:$GITHUB_SHA" .
 
       - name: Google auth
         uses: google-github-actions/auth@v3.1.0
@@ -28,20 +44,23 @@ jobs:
         uses: google-github-actions/setup-gcloud@v3.0.1
 
       - name: Configure docker
-        run: gcloud auth configure-docker asia-northeast1-docker.pkg.dev
-
-      - name: Build a docker image
-        run: docker build -f Dockerfile --target release -t $IMAGE .
+        run: gcloud auth configure-docker asia-northeast1-docker.pkg.dev --quiet
 
       - name: Push the docker image
-        run: docker push $IMAGE
+        id: push
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
 
+      # 公開設定(allUsersへの起動元ロール)はサービスに保持されるため，ここでは変更しない
       - name: Deploy to Cloud Run
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           gcloud run deploy sudoku-solver \
-            --image $IMAGE \
-            --project $GCP_PROJECT \
-            --region $GCP_REGION \
+            --image "$IMAGE@$DIGEST" \
+            --project "$GCP_PROJECT" \
+            --region "$GCP_REGION" \
             --platform managed \
-            --allow-unauthenticated \
             --quiet
