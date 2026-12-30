@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build a docker image
+        run: docker build --target release -t sudoku-solver .
+
+      # 共有ライブラリの不足は起動するまで分からないため，実際に動かして確認する
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 127.0.0.1:8080:8080 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            sudoku-solver
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8080/
+          row='[0,0,0,0,0,0,0,0,0]'
+          curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"table\":[[5,3,0,0,7,0,0,0,0],[6,0,0,1,9,5,0,0,0],$row,$row,$row,$row,$row,$row,$row]}" \
+            http://127.0.0.1:8080/api/solve/sudoku | jq -e '.answer | flatten | all(. >= 1 and . <= 9)'
+
+      - name: Show logs
+        if: failure()
+        run: docker logs app
