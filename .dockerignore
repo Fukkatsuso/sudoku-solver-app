@@ -1,10 +1,8 @@
-.DS_Store
-.git/
-.github/
-.vscode/
-log/images/*.png
-docker-compose.yml
-Dockerfile*
-README.md
-sudoku-solver-*.json
-gha-creds-*.json
+# 鍵などを誤ってイメージに含めないよう，必要なものだけを許可する
+*
+!go.mod
+!go.sum
+!*.go
+!lib/
+!web/
+**/.DS_Store
