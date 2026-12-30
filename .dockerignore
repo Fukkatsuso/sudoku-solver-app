@@ -4,5 +4,6 @@
 !go.sum
 !*.go
 !lib/
+!testdata/
 !web/
 **/.DS_Store

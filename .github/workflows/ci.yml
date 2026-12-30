@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test
+        run: docker build --target test .
+
       - name: Build a docker image
         run: docker build --target release -t sudoku-solver .
 

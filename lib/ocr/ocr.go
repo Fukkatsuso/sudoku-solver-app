@@ -2,6 +2,7 @@ package ocr
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,6 +16,12 @@ import (
 	"github.com/otiai10/gosseract/v2"
 	"gocv.io/x/gocv"
 )
+
+// ErrTableNotFound は画像から盤面を検出できなかったことを表す
+var ErrTableNotFound = errors.New("Cannot detect sudoku table")
+
+// 射影変換後の盤面の一辺の上限(px)
+const maxTableSize = 4096
 
 func dist(origin image.Point, contour []image.Point) int {
 	sX, sY := 0, 0
@@ -51,48 +58,54 @@ func ImageToSudoku(img image.Image, table [][]int, debugDir string) error {
 		}
 	}
 
+	// MatはGCの対象外なので，明示的に解放する
 	rgbMat, err := gocv.ImageToMatRGB(img)
+	defer rgbMat.Close()
 	if err != nil {
 		return err
 	}
 
 	grayMat, err := RGBToGray(rgbMat)
+	defer grayMat.Close()
 	if err != nil {
 		return err
 	}
 	blurredMat, err := blur(grayMat)
+	defer blurredMat.Close()
 	if err != nil {
 		return err
 	}
 	if debug {
-		go gocv.IMWrite(path.Join(debugDir, "gray.png"), blurredMat)
+		gocv.IMWrite(path.Join(debugDir, "gray.png"), blurredMat)
 	}
 	binaryMat, err := binarization(blurredMat)
+	defer binaryMat.Close()
 	if err != nil {
 		return err
 	}
 	if debug {
-		go gocv.IMWrite(path.Join(debugDir, "binary.png"), binaryMat)
+		gocv.IMWrite(path.Join(debugDir, "binary.png"), binaryMat)
 	}
 
 	vertex, err := findVertex(binaryMat)
 	if err != nil {
 		return err
 	}
+	defer vertex.Close()
 	if debug {
-		go func() {
-			contours := gocv.NewPointsVectorFromPoints([][]image.Point{vertex.ToPoints()})
-			gocv.DrawContours(&rgbMat, contours, -1, color.RGBA{255, 0, 0, 0}, 2)
-			gocv.IMWrite(path.Join(debugDir, "contour.png"), rgbMat)
-		}()
+		contours := gocv.NewPointsVectorFromPoints([][]image.Point{vertex.ToPoints()})
+		defer contours.Close()
+		gocv.DrawContours(&rgbMat, contours, -1, color.RGBA{255, 0, 0, 0}, 2)
+		gocv.IMWrite(path.Join(debugDir, "contour.png"), rgbMat)
 	}
 	// 射影変換
 	tableMat, err := transform(binaryMat, *vertex)
+	defer tableMat.Close()
 	if err != nil {
 		return err
 	}
 	if debug {
-		go gocv.IMWrite(path.Join(debugDir, "table.png"), tableMat)
+		gocv.IMWrite(path.Join(debugDir, "table.png"), tableMat)
 	}
 
 	// SubImageを使う前準備
@@ -131,6 +144,11 @@ func findVertex(binaryMat gocv.Mat) (*gocv.PointVector, error) {
 	center := image.Point{binaryMat.Cols() / 2, binaryMat.Rows() / 2}
 	// 輪郭検出
 	contours := gocv.FindContours(binaryMat, gocv.RetrievalExternal, gocv.ChainApproxSimple)
+	defer contours.Close()
+	// 空のまま参照するとC++の例外でプロセスごと終了してしまう
+	if contours.Size() == 0 {
+		return nil, fmt.Errorf("%w: no contours", ErrTableNotFound)
+	}
 	// "頂点の平均位置"が画像の中心に最も近い輪郭を求める
 	contour := contours.At(0)
 	minDist := dist(center, contour.ToPoints())
@@ -145,7 +163,8 @@ func findVertex(binaryMat gocv.Mat) (*gocv.PointVector, error) {
 	arcLen := gocv.ArcLength(contour, true)
 	vertex := gocv.ApproxPolyDP(contour, arcLen*0.01, true)
 	if vertex.Size() != 4 {
-		return nil, fmt.Errorf("Cannot detect 4 vertices")
+		vertex.Close()
+		return nil, fmt.Errorf("%w: no 4 vertices", ErrTableNotFound)
 	}
 	return &vertex, nil
 }
@@ -160,14 +179,17 @@ func colorInversion(mat gocv.Mat) (gocv.Mat, error) {
 // 射影変換
 func transform(binaryMat gocv.Mat, vertex gocv.PointVector) (gocv.Mat, error) {
 	arcLen := gocv.ArcLength(vertex, true)
-	sqSize := max(int(arcLen/4), 300) //400
+	sqSize := min(max(int(arcLen/4), 300), maxTableSize)
 	fmt.Printf("size of square: %dx%d\n", sqSize, sqSize)
 	tfSize := image.Point{sqSize, sqSize}
 	corners := gocv.NewPointVectorFromPoints([]image.Point{{0, 0}, {0, tfSize.Y}, {tfSize.X, tfSize.Y}, {tfSize.X, 0}})
+	defer corners.Close()
 	tfMat := gocv.GetPerspectiveTransform(vertex, corners)
+	defer tfMat.Close()
 	sqMat := gocv.NewMatWithSize(sqSize, sqSize, binaryMat.Type())
+	defer sqMat.Close()
 	if err := gocv.WarpPerspective(binaryMat, &sqMat, tfMat, tfSize); err != nil {
-		return sqMat, err
+		return gocv.NewMat(), err
 	}
 	// 白ベースのMatに変換
 	return colorInversion(sqMat)
