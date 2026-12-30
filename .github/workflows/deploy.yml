@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write # Workload Identity Federation
     env:
       GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
       GCP_REGION: ${{ secrets.GCP_REGION }}
@@ -38,7 +39,9 @@ jobs:
       - name: Google auth
         uses: google-github-actions/auth@v3.1.0
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3.0.1
@@ -57,10 +60,12 @@ jobs:
       - name: Deploy to Cloud Run
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+          RUNTIME_SERVICE_ACCOUNT: ${{ secrets.GCP_RUNTIME_SERVICE_ACCOUNT }}
         run: |
           gcloud run deploy sudoku-solver \
             --image "$IMAGE@$DIGEST" \
             --project "$GCP_PROJECT" \
             --region "$GCP_REGION" \
             --platform managed \
+            --service-account "$RUNTIME_SERVICE_ACCOUNT" \
             --quiet
