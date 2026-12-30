@@ -7,7 +7,7 @@
 ## Start
 
 ```sh
-$ docker-compose up
+$ docker compose up
 ```
 
 の後，<http://localhost:8080>を開く
@@ -36,7 +36,6 @@ $ docker-compose up
 - テーブル内の同じ数字を修飾する機能
 - メモ書き機能
 - OCRの精度向上
-- dockerイメージの軽量化
 
 ## References
 

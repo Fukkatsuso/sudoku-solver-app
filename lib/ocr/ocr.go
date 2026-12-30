@@ -42,11 +42,11 @@ type SubImager interface {
 }
 
 // RGB画像を受け取ってOCR
-func ImageToSudoku(img image.Image, table [][]int, savepath string) error {
-	// 画像処理の途中経過を保存するディレクトリ
-	if _, err := os.Stat(savepath); os.IsNotExist(err) {
-		err = os.MkdirAll(savepath, os.FileMode(0777))
-		if err != nil {
+// debugDirが空でなければ，画像処理の途中経過をその下に保存する
+func ImageToSudoku(img image.Image, table [][]int, debugDir string) error {
+	debug := debugDir != ""
+	if debug {
+		if err := os.MkdirAll(debugDir, 0o755); err != nil {
 			return err
 		}
 	}
@@ -64,28 +64,36 @@ func ImageToSudoku(img image.Image, table [][]int, savepath string) error {
 	if err != nil {
 		return err
 	}
-	go gocv.IMWrite(path.Join(savepath, "gray.png"), blurredMat)
+	if debug {
+		go gocv.IMWrite(path.Join(debugDir, "gray.png"), blurredMat)
+	}
 	binaryMat, err := binarization(blurredMat)
 	if err != nil {
 		return err
 	}
-	go gocv.IMWrite(path.Join(savepath, "binary.png"), binaryMat)
+	if debug {
+		go gocv.IMWrite(path.Join(debugDir, "binary.png"), binaryMat)
+	}
 
 	vertex, err := findVertex(binaryMat)
 	if err != nil {
 		return err
 	}
-	go func() {
-		contours := gocv.NewPointsVectorFromPoints([][]image.Point{vertex.ToPoints()})
-		gocv.DrawContours(&rgbMat, contours, -1, color.RGBA{255, 0, 0, 0}, 2)
-		gocv.IMWrite(path.Join(savepath, "contour.png"), rgbMat)
-	}()
+	if debug {
+		go func() {
+			contours := gocv.NewPointsVectorFromPoints([][]image.Point{vertex.ToPoints()})
+			gocv.DrawContours(&rgbMat, contours, -1, color.RGBA{255, 0, 0, 0}, 2)
+			gocv.IMWrite(path.Join(debugDir, "contour.png"), rgbMat)
+		}()
+	}
 	// 射影変換
 	tableMat, err := transform(binaryMat, *vertex)
 	if err != nil {
 		return err
 	}
-	go gocv.IMWrite(path.Join(savepath, "table.png"), tableMat)
+	if debug {
+		go gocv.IMWrite(path.Join(debugDir, "table.png"), tableMat)
+	}
 
 	// SubImageを使う前準備
 	tableImg, err := tableMat.ToImage()

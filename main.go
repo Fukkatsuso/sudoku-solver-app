@@ -67,9 +67,12 @@ func imageToSudoku(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	}
 	table := table9x9()
-	nowString := fmt.Sprintf("%d", time.Now().UnixNano())
-	savepath := path.Join("log", "images", nowString)
-	if err := ocr.ImageToSudoku(img, table, savepath); err != nil {
+	// OCR_DEBUG_DIRが設定されているときだけ途中経過の画像を保存する
+	debugDir := os.Getenv("OCR_DEBUG_DIR")
+	if debugDir != "" {
+		debugDir = path.Join(debugDir, fmt.Sprintf("%d", time.Now().UnixNano()))
+	}
+	if err := ocr.ImageToSudoku(img, table, debugDir); err != nil {
 		fmt.Println("[Error]", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
