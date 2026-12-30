@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"image"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -108,7 +108,7 @@ func solveSudoku(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusMethodNotAllowed)
 		return
 	}
-	body, err := ioutil.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		fmt.Println("[Error]", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
