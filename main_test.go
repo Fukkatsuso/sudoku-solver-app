@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -147,5 +148,20 @@ func TestSolveSudoku(t *testing.T) {
 				t.Errorf("status = %d, want %d, body = %s", w.Code, tt.want, w.Body)
 			}
 		})
+	}
+}
+
+func TestSolveSudokuCanceled(t *testing.T) {
+	b, err := json.Marshal(SolveRequest{Table: table9x9()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/solve/sudoku", bytes.NewReader(b))
+	solveSudoku(w, r.WithContext(ctx))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, body = %s", w.Code, w.Body)
 	}
 }

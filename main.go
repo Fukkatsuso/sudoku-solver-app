@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,8 +13,8 @@ import (
 	"path"
 	"time"
 
-	"github.com/Fukkatsuso/sudoku"
 	"github.com/Fukkatsuso/sudoku-solver-app/lib/ocr"
+	"github.com/Fukkatsuso/sudoku-solver-app/lib/solver"
 )
 
 const (
@@ -21,6 +22,8 @@ const (
 	maxImagePixels = 25_000_000 // スマートフォンの24MPの写真が収まる大きさ
 	maxImageSide   = 10_000
 	maxJSONBytes   = 16 << 10
+
+	solveTimeout = 5 * time.Second
 )
 
 // 画像の展開とOCRはメモリを多く使うため，1件ずつ処理する
@@ -203,25 +206,25 @@ func solveSudoku(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Println("[Request]", req)
-	s := sudoku.Sudoku9x9{Table: table9x9()}
-	for i := range s.Table {
-		for j := range s.Table[i] {
-			s.Table[i][j] = req.Table[i][j]
-		}
-	}
 
-	// 数字の重複がないか確認したうえで解く
-	if !s.Solvable() || !s.Solve() {
-		err := fmt.Errorf("This puzzle is not solvable")
+	// 時間切れになるか，クライアントが切断したら打ち切る
+	ctx, cancel := context.WithTimeout(r.Context(), solveTimeout)
+	defer cancel()
+	answer, err := solver.Solve(ctx, req.Table)
+	if err != nil {
 		fmt.Println("[Error]", err)
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if ctx.Err() != nil {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 
 	// 解いた結果を返す
 	solveRes := SolveResponse{
 		Problem: req.Table,
-		Answer:  s.Table,
+		Answer:  answer,
 	}
 	res, err := json.Marshal(solveRes)
 	if err != nil {
