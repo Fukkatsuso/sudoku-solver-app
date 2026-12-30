@@ -12,7 +12,7 @@ import (
 	"path"
 	"strconv"
 
-	"github.com/otiai10/gosseract"
+	"github.com/otiai10/gosseract/v2"
 	"gocv.io/x/gocv"
 )
 
@@ -56,10 +56,19 @@ func ImageToSudoku(img image.Image, table [][]int, savepath string) error {
 		return err
 	}
 
-	grayMat := RGBToGray(rgbMat)
-	blurredMat := blur(grayMat)
+	grayMat, err := RGBToGray(rgbMat)
+	if err != nil {
+		return err
+	}
+	blurredMat, err := blur(grayMat)
+	if err != nil {
+		return err
+	}
 	go gocv.IMWrite(path.Join(savepath, "gray.png"), blurredMat)
-	binaryMat := binarization(blurredMat)
+	binaryMat, err := binarization(blurredMat)
+	if err != nil {
+		return err
+	}
 	go gocv.IMWrite(path.Join(savepath, "binary.png"), binaryMat)
 
 	vertex, err := findVertex(binaryMat)
@@ -72,7 +81,10 @@ func ImageToSudoku(img image.Image, table [][]int, savepath string) error {
 		gocv.IMWrite(path.Join(savepath, "contour.png"), rgbMat)
 	}()
 	// 射影変換
-	tableMat := transform(binaryMat, *vertex)
+	tableMat, err := transform(binaryMat, *vertex)
+	if err != nil {
+		return err
+	}
 	go gocv.IMWrite(path.Join(savepath, "table.png"), tableMat)
 
 	// SubImageを使う前準備
@@ -85,25 +97,25 @@ func ImageToSudoku(img image.Image, table [][]int, savepath string) error {
 }
 
 // グレースケール
-func RGBToGray(rgbMat gocv.Mat) gocv.Mat {
+func RGBToGray(rgbMat gocv.Mat) (gocv.Mat, error) {
 	grayMat := gocv.NewMatWithSize(rgbMat.Rows(), rgbMat.Cols(), gocv.MatTypeCV8UC1)
-	gocv.CvtColor(rgbMat, &grayMat, gocv.ColorRGBToGray)
-	return grayMat
+	err := gocv.CvtColor(rgbMat, &grayMat, gocv.ColorRGBToGray)
+	return grayMat, err
 }
 
 // ガウシアンフィルタ
-func blur(grayMat gocv.Mat) gocv.Mat {
+func blur(grayMat gocv.Mat) (gocv.Mat, error) {
 	blurredMat := gocv.NewMatWithSize(grayMat.Rows(), grayMat.Cols(), gocv.MatTypeCV8UC1)
-	gocv.GaussianBlur(grayMat, &blurredMat, image.Point{3, 3}, 0, 0, gocv.BorderReflect101)
-	return blurredMat
+	err := gocv.GaussianBlur(grayMat, &blurredMat, image.Point{3, 3}, 0, 0, gocv.BorderReflect101)
+	return blurredMat, err
 }
 
 // 二値化
-func binarization(grayMat gocv.Mat) gocv.Mat {
+func binarization(grayMat gocv.Mat) (gocv.Mat, error) {
 	binaryMat := gocv.NewMatWithSize(grayMat.Rows(), grayMat.Cols(), gocv.MatTypeCV8UC1)
 	// AdaptiveThreshold(src Mat, dst *Mat, maxValue float32, adaptiveTyp AdaptiveThresholdType, typ ThresholdType, blockSize int, c float32)
-	gocv.AdaptiveThreshold(grayMat, &binaryMat, 255, gocv.AdaptiveThresholdGaussian, gocv.ThresholdBinaryInv, 9, 5)
-	return binaryMat
+	err := gocv.AdaptiveThreshold(grayMat, &binaryMat, 255, gocv.AdaptiveThresholdGaussian, gocv.ThresholdBinaryInv, 9, 5)
+	return binaryMat, err
 }
 
 // 4つの頂点を見つける
@@ -131,14 +143,14 @@ func findVertex(binaryMat gocv.Mat) (*gocv.PointVector, error) {
 }
 
 // 色反転
-func colorInversion(mat gocv.Mat) gocv.Mat {
+func colorInversion(mat gocv.Mat) (gocv.Mat, error) {
 	invMat := gocv.NewMatWithSize(mat.Rows(), mat.Cols(), mat.Type())
-	gocv.BitwiseNot(mat, &invMat)
-	return invMat
+	err := gocv.BitwiseNot(mat, &invMat)
+	return invMat, err
 }
 
 // 射影変換
-func transform(binaryMat gocv.Mat, vertex gocv.PointVector) gocv.Mat {
+func transform(binaryMat gocv.Mat, vertex gocv.PointVector) (gocv.Mat, error) {
 	arcLen := gocv.ArcLength(vertex, true)
 	sqSize := max(int(arcLen/4), 300) //400
 	fmt.Printf("size of square: %dx%d\n", sqSize, sqSize)
@@ -146,7 +158,9 @@ func transform(binaryMat gocv.Mat, vertex gocv.PointVector) gocv.Mat {
 	corners := gocv.NewPointVectorFromPoints([]image.Point{{0, 0}, {0, tfSize.Y}, {tfSize.X, tfSize.Y}, {tfSize.X, 0}})
 	tfMat := gocv.GetPerspectiveTransform(vertex, corners)
 	sqMat := gocv.NewMatWithSize(sqSize, sqSize, binaryMat.Type())
-	gocv.WarpPerspective(binaryMat, &sqMat, tfMat, tfSize)
+	if err := gocv.WarpPerspective(binaryMat, &sqMat, tfMat, tfSize); err != nil {
+		return sqMat, err
+	}
 	// 白ベースのMatに変換
 	return colorInversion(sqMat)
 }
