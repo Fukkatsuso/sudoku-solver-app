@@ -1,0 +1,23 @@
+name: Verify lockfile
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # actions.lock とワークフローの不一致や，固定したコミットの改ざんを検出する
+      - uses: github/gh-actions-lock@verify/v0.5.1
